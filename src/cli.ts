@@ -3,16 +3,18 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { chooseContact, contacts, draftText, terminal } from "./contacts";
 import { onlyAccount, rpc, sendText } from "./signal-rpc";
+import { getLatest } from "./latest";
 
-const usage = 'msg send              Type a draft\nmsg send --stdin      Read piped text\nsigmsg self [text]\nsigmsg link';
+const usage = 'msg send              Type a draft\nmsg get               Show the latest incoming message\nsigmsg self [text]\nsigmsg link';
 export const MAX=2000;
 export function parse(args:readonly string[]) {
   const [action,...rest]=args;
   if (!action || (["help","--help","-h"].includes(action)&&!rest.length)) return {type:"help"} as const;
   if (action==="link"&&!rest.length) return {type:"link"} as const;
+  if (action==="get"&&!rest.length) return {type:"get"} as const;
   if (action!=="send"&&action!=="self") throw Error("Usage: "+usage);
   const stdin=rest.length===1&&rest[0]==="--stdin";
-  if(action==="send"&&rest.length&&!stdin)throw Error("Run msg send and type your message.");
+  if(action==="send"&&rest.length)throw Error("Run msg send and type your message.");
   return {type:action, stdin, text:stdin?"":rest.join(" ")} as const;
 }
 export function message(text:string) {
@@ -32,6 +34,11 @@ async function stdinText() {
 async function run() {
   const req=parse(process.argv.slice(2));
   if(req.type==="help"){console.log(usage);return;}
+  if(req.type==="get"){
+    if(!process.stdout.isTTY)throw Error("Run msg get in an interactive terminal.");
+    writeSync(process.stdout.fd, (await getLatest() ?? "No recent incoming Signal message.")+"\n");
+    return;
+  }
   if(req.type==="link"){
     if(!process.stdout.isTTY||!process.stdin.isTTY)throw Error("Open an interactive SSH session to display the QR code.");
     const home=homedir(),data=join(home,".local","state","signalbot");

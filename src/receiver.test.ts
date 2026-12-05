@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountIds, incomingAlert, newAlerts, parseFrames, safeText, safeTitle } from "./receiver";
+import { getLatest, latestMailbox } from "./latest";
 
 const me = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 const friend = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
@@ -74,7 +75,8 @@ test("deduplication removes replays while retaining two real messages", async ()
 
 test("receiver process subscribes over Unix and posts sanitized, uncached alerts to ntfy", async () => {
   const dir = mkdtempSync(join(tmpdir(), "signalbot-receiver-test-"));
-  const socket = join(dir, "rpc.sock"), auth = join(dir, "auth");
+  const socket = join(dir, "rpc.sock"), latest = join(dir, "latest.sock"), auth = join(dir, "auth");
+  const at = Date.now();
   writeFileSync(auth, "nambot:" + "a".repeat(32), { mode: 0o600 });
   const alerts: {title: string | null; text: string; cache: string | null}[] = [];
   const topic = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => {
@@ -89,17 +91,17 @@ test("receiver process subscribes over Unix and posts sanitized, uncached alerts
         send({jsonrpc:"2.0", id: request.id, result: [{aci: me}]});
       } else if (request.method === "subscribeReceive") {
         send({jsonrpc:"2.0", id: request.id, result: 1});
-        const envelope = {sourceUuid: friend, sourceName: "Bạn", dataMessage: {timestamp: 1001, message: "Meet at 6, then try +84 123 4567"}};
+        const envelope = {sourceUuid: friend, sourceName: "Bạn", dataMessage: {timestamp: at, message: "Meet at 6, then try +84 123 4567"}};
         send(event(envelope));
         send(event(envelope));
         send(event({...envelope, sourceUuid: me}));
-        send(event({...envelope, dataMessage: {timestamp: 1002, attachments: [{}]}}));
+        send(event({...envelope, dataMessage: {timestamp: at+1, attachments: [{}]}}));
       }
     }));
   });
   await new Promise<void>((resolve, reject) => { rpc.once("error", reject); rpc.listen(socket, resolve); });
   const proc = Bun.spawn([process.execPath, "src/receiver.ts"], {
-    env: {...process.env, SIGNALBOT_SOCKET: socket, SIGNALBOT_NTFY_AUTH_FILE: auth,
+    env: {...process.env, SIGNALBOT_SOCKET: socket, SIGNALBOT_LATEST_SOCKET: latest, SIGNALBOT_NTFY_AUTH_FILE: auth,
       SIGNALBOT_NTFY_URL: "http://127.0.0.1:" + topic.port + "/nambot-replies"},
     stdout: "ignore", stderr: "ignore",
   });
@@ -110,6 +112,8 @@ test("receiver process subscribes over Unix and posts sanitized, uncached alerts
       {title: "=?UTF-8?B?" + Buffer.from("Bạn").toString("base64") + "?=", text: "Meet at 6, then try [number hidden]", cache: "no"},
       {title: "=?UTF-8?B?" + Buffer.from("Bạn").toString("base64") + "?=", text: "New Signal attachment. Open Signal to view it.", cache: "no"},
     ]);
+    expect(await getLatest(latest)).toBe("Bạn\nNew Signal attachment. Open Signal to view it.");
+    expect(statSync(latest).mode & 0o777).toBe(0o600);
   } finally {
     proc.kill();
     await proc.exited;
@@ -118,3 +122,30 @@ test("receiver process subscribes over Unix and posts sanitized, uncached alerts
     rmSync(dir, {recursive:true});
   }
 }, 8000);
+
+test("latest reply ignores old events and stores neither disappearing nor deleted content", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "signalbot-latest-test-"));
+  const at = Date.now(), socket = join(dir, "latest.sock"), mailbox = latestMailbox();
+  const server = mailbox.listen(socket);
+  const receive = (dataMessage: object, sourceUuid = friend) =>
+    incomingAlert(event({sourceUuid, sourceName:"Friend", dataMessage}), self, mailbox);
+  try {
+    await new Promise<void>((resolve, reject) => { server.once("listening", resolve); server.once("error", reject); });
+    expect(await getLatest(socket)).toBeNull();
+    receive({ timestamp: at, message: "First +84 123 4567" });
+    receive({ timestamp: at-1, message: "Late event" });
+    receive({ timestamp: at+1, message: "Outgoing" }, me);
+    expect(await getLatest(socket)).toBe("Friend\nFirst [number hidden]");
+    receive({ timestamp: at+2, remoteDelete: { targetSentTimestamp: at } });
+    expect(await getLatest(socket)).toBeNull();
+    receive({ timestamp: at+3, message: "Private", expiresInSeconds: 10 });
+    expect(await getLatest(socket)).toBeNull();
+    receive({ timestamp: at+4, message: "View once", viewOnce: true });
+    expect(await getLatest(socket)).toBeNull();
+    receive({ timestamp: at+5, message: "Latest" });
+    expect(await getLatest(socket)).toBe("Friend\nLatest");
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(dir, {recursive: true});
+  }
+});

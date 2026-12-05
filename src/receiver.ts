@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { publishNtfy } from "./ntfy";
+import { latestMailbox } from "./latest";
 
 const path = process.env.SIGNALBOT_SOCKET ?? join(process.env.XDG_RUNTIME_DIR ?? "/run/user/" + process.getuid!(), "signalbot", "rpc.sock");
 const topic = process.env.SIGNALBOT_NTFY_URL ?? "http://127.0.0.1:8793/nambot-replies";
@@ -37,7 +38,7 @@ export function safeTitle(env: Record<string, unknown>): string {
   return /[A-Za-z\p{L}]/u.test(name.replaceAll("[number hidden]", "")) ? name : "Signal";
 }
 
-export function incomingAlert(payload: unknown, self: ReadonlySet<string>): { key: string; title: string; text: string } | undefined {
+export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailbox?: ReturnType<typeof latestMailbox>): { key: string; title: string; text: string } | undefined {
   const event = obj(payload);
   if (event.jsonrpc !== "2.0" || event.method !== "receive" || self.size === 0) return;
   const params = obj(event.params);
@@ -45,7 +46,11 @@ export function incomingAlert(payload: unknown, self: ReadonlySet<string>): { ke
   const data = obj(env.dataMessage);
   const sender = uuid(env.sourceUuid);
   if (!sender || self.has(sender) || env.syncMessage || env.receiptMessage || env.typingMessage) return;
-  if (data.reaction || data.remoteDelete || data.endSession || data.isExpirationUpdate ||
+  const keyFor = (ts: number) => createHash("sha256").update(sender + ":" + ts).digest("hex");
+  const deleted = obj(data.remoteDelete);
+  const target = deleted.targetSentTimestamp ?? deleted.timestamp;
+  if (typeof target === "number" && Number.isSafeInteger(target)) mailbox?.remove(keyFor(target));
+  if (data.reaction || data.remoteDelete || data.isEndSession || data.endSession || data.isExpirationUpdate ||
       data.expirationUpdate || data.profileKeyUpdate || data.isProfileKeyUpdate) return;
   const group = obj(data.groupInfo);
   if (typeof group.type === "string" && group.type !== "DELIVER") return;
@@ -54,9 +59,12 @@ export function incomingAlert(payload: unknown, self: ReadonlySet<string>): { ke
     (Array.isArray(data.contacts) && data.contacts.length > 0);
   const timestamp = data.timestamp ?? env.timestamp;
   if (!content || typeof timestamp !== "number" || !Number.isSafeInteger(timestamp) || timestamp <= 0) return;
-  const key = createHash("sha256").update(sender + ":" + timestamp).digest("hex");
+  const key = keyFor(timestamp);
   const text = typeof data.message === "string" ? safeText(data.message) : "";
-  return { key, title: safeTitle(env), text: text || attachmentAlert };
+  const alert = { key, title: safeTitle(env), text: text || attachmentAlert };
+  const restricted = data.viewOnce === true || (typeof data.expiresInSeconds === "number" && data.expiresInSeconds > 0);
+  mailbox?.record(alert, timestamp, restricted);
+  return alert;
 }
 
 export function parseFrames(limit: number, callback: (line: string) => void) {
@@ -129,6 +137,8 @@ function watch() {
   setReady(false);
   if (!existsSync(credential)) throw new Error("Missing notification credential.");
   const enqueue = newAlerts(alert => publishNtfy(topic, credential, alert));
+  const mailbox = latestMailbox();
+  mailbox.listen();
   let wait = 1000;
   function open() {
     const sock = connect(path);
@@ -152,7 +162,7 @@ function watch() {
           clearTimeout(expire);
           wait = 1000;
         } else if (phase !== "accounts") {
-          const alert = incomingAlert(msg, self);
+          const alert = incomingAlert(msg, self, mailbox);
           if (alert) enqueue(alert);
         }
       } catch { /* Never reflect raw envelopes or errors. */ }
