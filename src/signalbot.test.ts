@@ -5,12 +5,12 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("accepts an explicit recipient and treats shell metacharacters as text", () => {
-  expect(parse(["send", "+12025550123", "$(no shell)"])).toEqual({type:"send",recipient:"+12025550123",text:"$(no shell)"});
-  expect(parse(["send","u:friend.01"])).toEqual({type:"send",recipient:"u:friend.01",text:""});
-  expect(parse(["self", "Hello"])).toEqual({type:"send",recipient:null,text:"Hello"});
+test("parses messages without accepting a recipient argument", () => {
+  expect(parse(["send", "$(no shell)"])).toEqual({type:"send",stdin:false,text:"$(no shell)"});
+  expect(parse(["send", "--stdin"])).toEqual({type:"send",stdin:true,text:"--stdin"});
+  expect(parse(["self", "Hello"])).toEqual({type:"self",stdin:false,text:"Hello"});
   expect(parse(["link"])).toEqual({type:"link"});
-  for(const x of ["--help","-a","+12025550123,+84912345679",""]) expect(() => parse(["send", x, "hello"])).toThrow();
+  expect(() => parse(["--other", "Hello"])).toThrow();
 });
 test("checks size and preserves Unicode text", () => {
   expect(message("Chào! ☕\nsecond")).toBe("Chào! ☕\nsecond");

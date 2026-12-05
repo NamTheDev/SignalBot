@@ -17,7 +17,7 @@ export async function publishNtfy(
   const r = await request(endpoint.href, {
     method: "POST", headers: {
       Authorization: "Basic " + Buffer.from(credential).toString("base64"),
-      Title: alert.title, "Content-Type": "text/plain; charset=utf-8",
+      Title: "=?UTF-8?B?" + Buffer.from(alert.title).toString("base64") + "?=", Cache: "no", "Content-Type": "text/plain; charset=utf-8",
     },
     body: alert.text, redirect: "error", signal: AbortSignal.timeout(5000),
   });

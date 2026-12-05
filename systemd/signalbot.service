@@ -1,0 +1,22 @@
+[Unit]
+Description=SignalBot private Signal socket
+After=network-online.target
+
+[Service]
+Type=exec
+Environment=JAVA_HOME=%h/.local/opt/signalbot-jre-25.0.5.1
+Environment=LC_ALL=C.UTF-8
+RuntimeDirectory=signalbot
+RuntimeDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+StandardOutput=null
+StandardError=null
+ExecStart=%h/.local/opt/signal-cli-0.14.10-jvm/bin/signal-cli --data-dir %h/.local/state/signalbot daemon --socket %t/signalbot/rpc.sock --receive-mode manual --no-receive-stdout --ignore-attachments --ignore-stories --ignore-avatars --ignore-stickers
+ExecStartPost=/usr/bin/bash -c 'for n in {1..100}; do if test -S "%t/signalbot/rpc.sock"; then exec chmod 600 "%t/signalbot/rpc.sock"; fi; sleep 0.25; done; exit 1'
+TimeoutStartSec=40
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=default.target

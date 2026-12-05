@@ -1,34 +1,29 @@
 # SignalBot
 
-Send Signal messages from the Homeserver using the open-source, third-party [signal-cli](https://github.com/AsamK/signal-cli). No daemon, web server, Discord integration, or automatic messages.
+A terminal client and optional notification bridge for a linked Signal account, using the third-party [signal-cli](https://github.com/AsamK/signal-cli). It does not register or replace the primary phone.
 
-## Install and link
+## Link and send
 
-From the checkout, run `sh scripts/install-runtime.sh` on Linux x86_64. Use `bun src/cli.ts` in place of `sigmsg` if you have not installed a shortcut.
+Install the pinned Linux x86_64 runtime with `sh scripts/install-runtime.sh`, and install dependencies with `bun install --frozen-lockfile`. In a private interactive terminal on a separate screen, run `bun src/cli.ts link`, then scan its QR from Signal on your phone under Settings → Linked devices. Never share the QR or provisioning URI.
 
-Open a private interactive SSH terminal, preferably on a different screen from your phone. Run:
+Install and start the example user units in `systemd/` after linking. Their working directory assumes `~/git/repos/SignalBot`; adjust it if needed. The daemon listens on a private Unix socket, not a network port. The optional receiver also requires an authenticated loopback ntfy instance and a protected publisher credential file; adjust its two ntfy environment settings for your setup, then enable its unit.
 
-```sh
-~/.local/bin/sigmsg link
-```
-
-On the primary phone, open Signal → Settings → Linked devices → Link new device. Scan the QR shown in the private terminal. Do not share the QR or provisioning URI. This adds a linked device named **Homeserver**; it does not register or replace the primary phone.
-
-## Send
+On an interactive SSH connection, run `bun src/cli.ts send` (or use a local shortcut such as `msg`). Type privately, then press Enter. The picker shows a Signal username if available, otherwise a safe display name, and omits unnamed or ambiguous entries. Press **1–9** once to send; use **P/N** to page and **Q** or **Esc** to cancel. It never displays phone numbers or internal account IDs.
 
 ```sh
-~/.local/bin/sigmsg send +12025550123
-# Type your message, then Ctrl-D.
+msg send
+msg send "An example"
+sigmsg self "Test to myself"
 ```
 
-Replace the example number with the recipient’s number. Use `bun src/cli.ts self` for Signal’s Note to Self.
+Use the first form for private input: a quoted argument can end up in shell history. Keep the linked-account data in `~/.local/state/signalbot` private; unlink the device on the phone to revoke it. Linking again requires stopping the daemon and receiver first.
 
-An exact Signal username works with the `u:` prefix, e.g. `u:friend.01`. The command also accepts a final quoted message or piped stdin. Omit the message argument to keep it out of shell history. Never retry an unconfirmed send without checking Signal first. Review recipients before sending.
+## Notifications
 
-Runtime: Bun and signal-cli v0.14.10 and a private Eclipse Temurin Java 25 runtime in `~/.local/opt`. No system Java install required. Cryptographic identity/account data stay in `~/.local/state/signalbot` (0700), outside Git. The server is a linked endpoint and holds device keys; keep its SSH access private. To revoke it, unlink **Homeserver** from Signal on the phone.
+The receiver handles new incoming messages across the linked account. It excludes self-sends and Signal protocol events such as typing and receipts. ntfy alert titles prefer a username only if the upstream event provides one, otherwise a sanitized display name. Alerts include a short, phone-number-redacted excerpt; attachment-only alerts do not download media. The receiver does not log or write excerpts to disk, and requests no server-side cache. Your phone may still show and retain notifications outside Signal, including on its lock screen. A disconnected phone can miss an uncached alert.
 
-The existing ntfy publishing helper lives in `src/ntfy.ts`. It is dormant: no monitoring, notification trigger, or secrets in this repository. If reused later, it accepts a local publish URL and a separate auth-file path; keep publisher credentials in a protected file outside the repository.
+Use a dedicated private ntfy instance and write-only publisher credential file. Do not commit account data, credentials, or actual messages.
 
-`bun test` runs local tests with mock notifications and sends nothing.
+Verification: `bun run check`, `bun test`, and `bun audit`. Tests use mock sockets and notifications and send nothing to Signal.
 
 [AI usage notice](AI_DISCLAIMER.md) · [MIT License](LICENSE)
