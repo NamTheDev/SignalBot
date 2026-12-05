@@ -5,7 +5,7 @@ import { chooseContact, contacts, draftText, terminal } from "./contacts";
 import { onlyAccount, rpc, sendText } from "./signal-rpc";
 import { getLatest } from "./latest";
 
-const usage = 'msg send              Type a draft\nmsg get               Show the latest incoming message\nsigmsg self [text]\nsigmsg link';
+const usage = 'msg send              Type a draft\nmsg get               Show recent incoming messages\nsigmsg self [text]\nsigmsg link';
 export const MAX=2000;
 export function parse(args:readonly string[]) {
   const [action,...rest]=args;
@@ -36,7 +36,8 @@ async function run() {
   if(req.type==="help"){console.log(usage);return;}
   if(req.type==="get"){
     if(!process.stdout.isTTY)throw Error("Run msg get in an interactive terminal.");
-    writeSync(process.stdout.fd, (await getLatest() ?? "No recent incoming Signal message.")+"\n");
+    const messages=await getLatest();
+    writeSync(process.stdout.fd, (messages.length ? messages.join("\n\n") : "No recent incoming Signal messages.")+"\n");
     return;
   }
   if(req.type==="link"){

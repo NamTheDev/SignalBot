@@ -112,7 +112,7 @@ test("receiver process subscribes over Unix and posts sanitized, uncached alerts
       {title: "=?UTF-8?B?" + Buffer.from("Bạn").toString("base64") + "?=", text: "Meet at 6, then try [number hidden]", cache: "no"},
       {title: "=?UTF-8?B?" + Buffer.from("Bạn").toString("base64") + "?=", text: "New Signal attachment. Open Signal to view it.", cache: "no"},
     ]);
-    expect(await getLatest(latest)).toBe("Bạn\nNew Signal attachment. Open Signal to view it.");
+    expect(await getLatest(latest)).toEqual(["Bạn\nNew Signal attachment. Open Signal to view it.", "Bạn\nMeet at 6, then try [number hidden]"]);
     expect(statSync(latest).mode & 0o777).toBe(0o600);
   } finally {
     proc.kill();
@@ -123,27 +123,33 @@ test("receiver process subscribes over Unix and posts sanitized, uncached alerts
   }
 }, 8000);
 
-test("latest reply ignores old events and stores neither disappearing nor deleted content", async () => {
+test("reply history is bounded, ordered, masked, and removes expired and deleted content", async () => {
   const dir = mkdtempSync(join(tmpdir(), "signalbot-latest-test-"));
-  const at = Date.now(), socket = join(dir, "latest.sock"), mailbox = latestMailbox();
+  const at = Date.now(), day = 24 * 3600_000;
+  let time = at;
+  const socket = join(dir, "latest.sock"), mailbox = latestMailbox(() => time);
   const server = mailbox.listen(socket);
   const receive = (dataMessage: object, sourceUuid = friend) =>
     incomingAlert(event({sourceUuid, sourceName:"Friend", dataMessage}), self, mailbox);
   try {
     await new Promise<void>((resolve, reject) => { server.once("listening", resolve); server.once("error", reject); });
-    expect(await getLatest(socket)).toBeNull();
-    receive({ timestamp: at, message: "First +84 123 4567" });
-    receive({ timestamp: at-1, message: "Late event" });
+    expect(await getLatest(socket)).toEqual([]);
+    for (let i=10; i>=0; i--) receive({timestamp: at-i, message: "Reply " + i});
+    receive({ timestamp: at, message: "Duplicate" });
     receive({ timestamp: at+1, message: "Outgoing" }, me);
-    expect(await getLatest(socket)).toBe("Friend\nFirst [number hidden]");
-    receive({ timestamp: at+2, remoteDelete: { targetSentTimestamp: at } });
-    expect(await getLatest(socket)).toBeNull();
-    receive({ timestamp: at+3, message: "Private", expiresInSeconds: 10 });
-    expect(await getLatest(socket)).toBeNull();
-    receive({ timestamp: at+4, message: "View once", viewOnce: true });
-    expect(await getLatest(socket)).toBeNull();
-    receive({ timestamp: at+5, message: "Latest" });
-    expect(await getLatest(socket)).toBe("Friend\nLatest");
+    receive({ timestamp: at+2, message: "Private", expiresInSeconds: 10 });
+    receive({ timestamp: at+3, message: "View once", viewOnce: true });
+    expect(await getLatest(socket)).toEqual(Array.from({length:10},(_,i)=> "Friend\nReply " + i));
+    receive({ timestamp: at+4, remoteDelete: { targetSentTimestamp: at } });
+    receive({ timestamp: at, message: "Replayed deletion" });
+    receive({ timestamp: at+5, message: "New +84 123 4567" });
+    expect(await getLatest(socket)).toEqual(["Friend\nNew [number hidden]", ...Array.from({length:9},(_,i)=>"Friend\nReply " + (i+1))]);
+    time=at+day-4;
+    expect(await getLatest(socket)).toEqual(["Friend\nNew [number hidden]", "Friend\nReply 1", "Friend\nReply 2", "Friend\nReply 3"]);
+    time=at+day;
+    expect(await getLatest(socket)).toEqual([]);
+    receive({ timestamp: at-1, message: "Expired replay" });
+    expect(await getLatest(socket)).toEqual([]);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     rmSync(dir, {recursive: true});

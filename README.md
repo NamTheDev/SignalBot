@@ -18,9 +18,9 @@ sigmsg self "Test to myself"
 
 The send command is interactive only and accepts neither message arguments nor piped input. This keeps drafts out of shell history. Keep the linked-account data in `~/.local/state/signalbot` private; unlink the device on the phone to revoke it. Linking again requires stopping the daemon and receiver first.
 
-## Latest reply
+## Recent replies
 
-Run the receiver, then use **msg get** in an interactive terminal. It shows the newest incoming message since the receiver started: a safe sender name and up to 500 characters, with phone-number-like text redacted. The receiver keeps one reply in memory for up to 24 hours, not a history. Restarting the receiver clears it. Disappearing and view-once content is not cached. Attachments are shown as a notice, not fetched. This does not send a Signal message or mark one read.
+Run the receiver, then use **msg get** in an interactive terminal. It shows up to ten incoming messages newest first, with safe sender names and up to 500 characters per message, with phone-number-like text redacted. Each reply is held only in memory for up to 24 hours; a remote deletion removes it. Restarting the receiver clears it. Disappearing and view-once content is not cached. Attachments are shown as a notice, not fetched. This does not send a Signal message or mark one read.
 
 ## Notifications
 
