@@ -131,7 +131,6 @@ export async function chooseContact(tty:Terminal,list:readonly Contact[]) {
   if(!list.length) throw Error("No unique named Signal contacts. Give the contact a distinct name in Signal first.");
   let page=0;
   const draw=()=>{
-    tty.write("\nSend to whom? Press one number to send; Q cancels.\n");
     list.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).forEach((c,i)=>tty.write(String(i+1)+") "+c.name+"\n"));
     if(list.length>PAGE_SIZE) tty.write("P previous · N next\n");
   };
