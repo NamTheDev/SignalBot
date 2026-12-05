@@ -8,15 +8,14 @@ Install the pinned Linux x86_64 runtime with `sh scripts/install-runtime.sh`, an
 
 Install and start the example user units in `systemd/` after linking. Their working directory assumes `~/git/repos/SignalBot`; adjust it if needed. The daemon listens on a private Unix socket, not a network port. The optional receiver also requires an authenticated loopback ntfy instance and a protected publisher credential file; adjust its two ntfy environment settings for your setup, then enable its unit.
 
-On an interactive SSH connection, run `bun src/cli.ts send` (or use a local shortcut such as `msg`). Type privately, then press Enter. The picker shows a Signal username if available, otherwise a safe display name, and omits unnamed or ambiguous entries. Press **1–9** once to send; use **P/N** to page and **Q** or **Esc** to cancel. It never displays phone numbers or internal account IDs.
+On an interactive SSH connection, run `bun src/cli.ts send` (or use a local shortcut such as `msg`). Type your draft, then press Enter. It is visible only in your own terminal. The picker shows a Signal username if available, otherwise a safe display name, and omits unnamed or ambiguous entries. Press **1–9** once to send; use **P/N** to page and **Q** or **Esc** to cancel. It never displays phone numbers or internal account IDs.
 
 ```sh
 msg send
-msg send "An example"
 sigmsg self "Test to myself"
 ```
 
-Use the first form for private input: a quoted argument can end up in shell history. Keep the linked-account data in `~/.local/state/signalbot` private; unlink the device on the phone to revoke it. Linking again requires stopping the daemon and receiver first.
+The send command does not accept a quoted message, which keeps drafts out of shell history. Keep the linked-account data in `~/.local/state/signalbot` private; unlink the device on the phone to revoke it. Linking again requires stopping the daemon and receiver first.
 
 ## Notifications
 

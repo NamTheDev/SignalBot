@@ -5,9 +5,10 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("parses messages without accepting a recipient argument", () => {
-  expect(parse(["send", "$(no shell)"])).toEqual({type:"send",stdin:false,text:"$(no shell)"});
-  expect(parse(["send", "--stdin"])).toEqual({type:"send",stdin:true,text:"--stdin"});
+test("send accepts terminal input or stdin, not message arguments", () => {
+  expect(() => parse(["send", "$(no shell)"])).toThrow("Run msg send");
+  expect(parse(["send"])).toEqual({type:"send",stdin:false,text:""});
+  expect(parse(["send", "--stdin"])).toEqual({type:"send",stdin:true,text:""});
   expect(parse(["self", "Hello"])).toEqual({type:"self",stdin:false,text:"Hello"});
   expect(parse(["link"])).toEqual({type:"link"});
   expect(() => parse(["--other", "Hello"])).toThrow();

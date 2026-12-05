@@ -90,7 +90,7 @@ export function terminal():Terminal & {close:()=>void} {
   }
 }
 
-function keys<T>(tty:Terminal, next:(chunk:string)=>T|undefined, cancelled:T) {
+function keys<T>(tty:Terminal, next:(chunk:string)=>T|undefined, cancelled:T, raw=true) {
   return new Promise<T>((resolve)=>{
     const input=tty.input;
     const wasRaw=Boolean(input.isRaw);
@@ -112,23 +112,19 @@ function keys<T>(tty:Terminal, next:(chunk:string)=>T|undefined, cancelled:T) {
     }
     input.on("data",data);input.once("end",onEnd);input.once("error",onEnd);
     process.once("SIGINT",onSignal);process.once("SIGTERM",onSignal);process.once("SIGHUP",onSignal);
-    try { input.setRawMode(true);input.resume(); } catch { done(cancelled); }
+    try { input.setRawMode(raw);input.resume(); } catch { done(cancelled); }
   });
 }
 
-export async function privateText(tty:Terminal,limit:number) {
-  tty.write("Type a message (hidden), then Enter. Ctrl-C cancels.\n");
-  let text="";
+export async function draftText(tty:Terminal,limit:number) {
+  tty.write("Message: ");
+  let buffer="";
   return keys<string | null>(tty,chunk=>{
-    if (/[\x03\x04\x1b]/.test(chunk)) return null;
-    for(const c of chunk) {
-      if(c==="\r"||c==="\n") return text;
-      if(c==="\x7f"||c==="\b") text=[...text].slice(0,-1).join("");
-      else if(c==="\x15") text="";
-      else if(!/\p{Cc}/u.test(c) && text.length+c.length<=limit) text+=c;
-    }
-    return undefined;
-  },null);
+    const end=chunk.search(/[\r\n]/);
+    const part=end<0?chunk:chunk.slice(0,end);
+    if(buffer.length<=limit)buffer+=part.replace(/\p{Cc}/gu,"");
+    return end<0?undefined:buffer;
+  },null,false);
 }
 
 export async function chooseContact(tty:Terminal,list:readonly Contact[]) {

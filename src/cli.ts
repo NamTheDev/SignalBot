@@ -1,17 +1,19 @@
 import { chmodSync, lstatSync, mkdirSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chooseContact, contacts, privateText, terminal } from "./contacts";
+import { chooseContact, contacts, draftText, terminal } from "./contacts";
 import { onlyAccount, rpc, sendText } from "./signal-rpc";
 
-const usage = 'msg send "text"\nmsg send              Type privately\nmsg send --stdin      Read piped text\nsigmsg self [text]\nsigmsg link';
+const usage = 'msg send              Type a draft\nmsg send --stdin      Read piped text\nsigmsg self [text]\nsigmsg link';
 export const MAX=2000;
 export function parse(args:readonly string[]) {
   const [action,...rest]=args;
   if (!action || (["help","--help","-h"].includes(action)&&!rest.length)) return {type:"help"} as const;
   if (action==="link"&&!rest.length) return {type:"link"} as const;
   if (action!=="send"&&action!=="self") throw Error("Usage: "+usage);
-  return {type:action, stdin:rest.length===1&&rest[0]==="--stdin", text:rest.join(" ")} as const;
+  const stdin=rest.length===1&&rest[0]==="--stdin";
+  if(action==="send"&&rest.length&&!stdin)throw Error("Run msg send and type your message.");
+  return {type:action, stdin, text:stdin?"":rest.join(" ")} as const;
 }
 export function message(text:string) {
   if(!text.trim()||text.length>MAX||text.includes("\0"))throw Error("Message must be 1–2,000 characters.");
@@ -49,7 +51,7 @@ async function run() {
   const tty=req.type==="send"||(!req.stdin&&!req.text) ? terminal() : null;
   let body:string, choice:string|undefined;
   try{
-    const text=req.stdin?await stdinText():req.text||await privateText(tty!,MAX);
+    const text=req.stdin?await stdinText():req.text||await draftText(tty!,MAX);
     if(text===null){console.log("Cancelled.");return;}
     body=message(text);
     const account=await onlyAccount(rpc);
