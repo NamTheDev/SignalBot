@@ -73,7 +73,16 @@ export function terminal():Terminal & {close:()=>void} {
     const input=new ReadStream(inFd);
     input.setEncoding("utf8");
     const fd=outFd;
-    return {input,write:text=>{writeSync(fd,text);},close:()=>{input.destroy();closeSync(fd);}};
+    const initialRaw = Boolean(input.isRaw);
+    let closed = false;
+    return {input,write:text=>{writeSync(fd,text);},close:()=>{
+      if (closed) return;
+      closed = true;
+      input.pause();
+      try { if (input.isRaw !== initialRaw) input.setRawMode(initialRaw); } catch { /* terminal disconnected */ }
+      input.destroy();
+      closeSync(fd);
+    }};
   } catch {
     if(inFd!==undefined) closeSync(inFd);
     if(outFd!==undefined) closeSync(outFd);

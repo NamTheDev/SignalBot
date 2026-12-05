@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chooseContact, contacts, privateText, terminal } from "./contacts";
@@ -60,10 +60,13 @@ async function run() {
       choice=selected.aci;
     }
     await sendText(rpc,account,body,choice);
-    console.log("Sent.");
+    writeSync(process.stdout.fd, "Sent.\n");
   } finally {tty?.close();}
 }
 if(import.meta.main){
+  let code=0;
   try{await run();}
-  catch(e){console.error(e instanceof Error?e.message:"Signal command failed.");process.exitCode=1;}
+  catch(e){writeSync(process.stderr.fd,(e instanceof Error?e.message:"Signal command failed.")+"\n");code=1;}
+  finally { process.stdin.pause(); }
+  process.exit(code);
 }
