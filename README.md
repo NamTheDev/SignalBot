@@ -21,8 +21,6 @@ The send command does not accept a quoted message, which keeps drafts out of she
 
 The receiver handles new incoming messages across the linked account. It excludes self-sends and Signal protocol events such as typing and receipts. ntfy alert titles prefer a username only if the upstream event provides one, otherwise a sanitized display name. Alerts include a short, phone-number-redacted excerpt; attachment-only alerts do not download media. The receiver does not log or write excerpts to disk, and requests no server-side cache. Your phone may still show and retain notifications outside Signal, including on its lock screen. A disconnected phone can miss an uncached alert.
 
-To test the real watcher, run `msg test` and send the exact displayed phrase from the primary Signal phone to **Note to Self** within five minutes. The exception is one-time and never alerts for messages to other contacts.
-
 Use a dedicated private ntfy instance and write-only publisher credential file. Do not commit account data, credentials, or actual messages.
 
 Verification: `bun run check`, `bun test`, and `bun audit`. Tests use mock sockets and notifications and send nothing to Signal.
