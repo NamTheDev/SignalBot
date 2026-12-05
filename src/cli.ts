@@ -2,13 +2,15 @@ import { chmodSync, lstatSync, mkdirSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chooseContact, contacts, draftText, terminal } from "./contacts";
-import { onlyAccount, rpc, sendText } from "./signal-rpc";
+import { onlyAccount, rpc, sendText, socketPath } from "./signal-rpc";
+import { armWatchTest } from "./watch-test";
 
-const usage = 'msg send              Type a draft\nmsg send --stdin      Read piped text\nsigmsg self [text]\nsigmsg link';
+const usage = 'msg send              Type a draft\nmsg send --stdin      Read piped text\nsigmsg self [text]\nmsg test               Arm a watcher test\nsigmsg link';
 export const MAX=2000;
 export function parse(args:readonly string[]) {
   const [action,...rest]=args;
   if (!action || (["help","--help","-h"].includes(action)&&!rest.length)) return {type:"help"} as const;
+  if (action==="test"&&!rest.length) return {type:"test"} as const;
   if (action==="link"&&!rest.length) return {type:"link"} as const;
   if (action!=="send"&&action!=="self") throw Error("Usage: "+usage);
   const stdin=rest.length===1&&rest[0]==="--stdin";
@@ -32,6 +34,7 @@ async function stdinText() {
 async function run() {
   const req=parse(process.argv.slice(2));
   if(req.type==="help"){console.log(usage);return;}
+  if(req.type==="test"){writeSync(process.stdout.fd,armWatchTest(socketPath())+"\n");return;}
   if(req.type==="link"){
     if(!process.stdout.isTTY||!process.stdin.isTTY)throw Error("Open an interactive SSH session to display the QR code.");
     const home=homedir(),data=join(home,".local","state","signalbot");

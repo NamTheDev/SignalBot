@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { publishNtfy } from "./ntfy";
+import { consumeWatchTest } from "./watch-test";
 
 const path = process.env.SIGNALBOT_SOCKET ?? join(process.env.XDG_RUNTIME_DIR ?? "/run/user/" + process.getuid!(), "signalbot", "rpc.sock");
 const topic = process.env.SIGNALBOT_NTFY_URL ?? "http://127.0.0.1:8793/nambot-replies";
@@ -152,7 +153,7 @@ function watch() {
           clearTimeout(expire);
           wait = 1000;
         } else if (phase !== "accounts") {
-          const alert = incomingAlert(msg, self);
+          const alert = incomingAlert(msg, self) ?? consumeWatchTest(path, msg, self);
           if (alert) enqueue(alert);
         }
       } catch { /* Never reflect raw envelopes or errors. */ }
