@@ -5,7 +5,6 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { publishNtfy } from "./ntfy";
 import { latestMailbox } from "./latest";
-import { startBridge } from "./bridge";
 
 const path = process.env.SIGNALBOT_SOCKET ?? join(process.env.XDG_RUNTIME_DIR ?? "/run/user/" + process.getuid!(), "signalbot", "rpc.sock");
 const topic = process.env.SIGNALBOT_NTFY_URL ?? "http://127.0.0.1:8793/nambot-replies";
@@ -39,7 +38,7 @@ export function safeTitle(env: Record<string, unknown>): string {
   return /[A-Za-z\p{L}]/u.test(name.replaceAll("[number hidden]", "")) ? name : "Signal";
 }
 
-export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailbox?: ReturnType<typeof latestMailbox>, bridge?: ReturnType<typeof startBridge>): { key: string; title: string; text: string } | undefined {
+export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailbox?: ReturnType<typeof latestMailbox>): { key: string; title: string; text: string } | undefined {
   const event = obj(payload);
   if (event.jsonrpc !== "2.0" || event.method !== "receive" || self.size === 0) return;
   const params = obj(event.params);
@@ -65,7 +64,6 @@ export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailb
   const alert = { key, title: safeTitle(env), text: text || attachmentAlert };
   const restricted = data.viewOnce === true || (typeof data.expiresInSeconds === "number" && data.expiresInSeconds > 0);
   mailbox?.record(alert, timestamp, restricted);
-  bridge?.(sender, data, alert);
   return alert;
 }
 
@@ -141,17 +139,6 @@ function watch() {
   const enqueue = newAlerts(alert => publishNtfy(topic, credential, alert));
   const mailbox = latestMailbox();
   mailbox.listen();
-  const bridge = startBridge(credential);
-  const routed = new Map<string, number>();
-  const notifyRoute: typeof bridge = (sender, data, alert) => {
-    const { key } = alert;
-    const ts = Date.now();
-    if ((routed.get(key) ?? 0) > ts - 86_400_000) return;
-    routed.delete(key);
-    while (routed.size >= 4096) routed.delete(routed.keys().next().value!);
-    routed.set(key, ts);
-    bridge(sender, data, alert);
-  };
   let wait = 1000;
   function open() {
     const sock = connect(path);
@@ -175,7 +162,7 @@ function watch() {
           clearTimeout(expire);
           wait = 1000;
         } else if (phase !== "accounts") {
-          const alert = incomingAlert(msg, self, mailbox, notifyRoute);
+          const alert = incomingAlert(msg, self, mailbox);
           if (alert) enqueue(alert);
         }
       } catch { /* Never reflect raw envelopes or errors. */ }
