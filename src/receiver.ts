@@ -1,14 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { publishNtfy } from "./ntfy";
 import { latestMailbox } from "./latest";
 
 const path = process.env.SIGNALBOT_SOCKET ?? join(process.env.XDG_RUNTIME_DIR ?? "/run/user/" + process.getuid!(), "signalbot", "rpc.sock");
-const topic = process.env.SIGNALBOT_NTFY_URL ?? "http://127.0.0.1:8793/nambot-replies";
-const credential = process.env.SIGNALBOT_NTFY_AUTH_FILE ?? join(homedir(), ".config", "nambot-ntfy", "publisher-auth");
 const readiness = process.env.SIGNALBOT_READY_FILE;
 const setReady = (active: boolean) => {
   if (!readiness) return;
@@ -90,53 +86,8 @@ export function parseFrames(limit: number, callback: (line: string) => void) {
   };
 }
 
-export function newAlerts(publish: (alert: { title: string; text: string }) => Promise<void>, schedule = setTimeout, now = Date.now) {
-  const seen = new Map<string, number>();
-  const pending: { title: string; text: string; at: number; tries: number }[] = [];
-  let scheduled = false, active = false;
-  const queue = (delay: number) => {
-    if (scheduled || active) return;
-    scheduled = true;
-    schedule(() => { scheduled = false; void flush(); }, delay);
-  };
-  async function flush() {
-    if (active) return;
-    while (pending.length && now() - pending[0]!.at > 30 * 60000) pending.shift();
-    const item = pending[0];
-    if (!item) return;
-    active = true;
-    let next = 1000;
-    try {
-      await publish({title: item.title, text: item.text});
-      pending.shift();
-    } catch {
-      item.tries++;
-      if (item.tries >= 7) pending.shift();
-      next = Math.min(120000, 5000 * 2 ** item.tries);
-    } finally {
-      active = false;
-      if (pending.length > 0) queue(next);
-    }
-  }
-  return ({ key, title, text }: { key: string; title: string; text: string }) => {
-    const t = now(), prior = seen.get(key);
-    if (prior !== undefined && t - prior < 24 * 3600000) return;
-    if (pending.length >= 100) return;
-    seen.delete(key);
-    while (seen.size >= 4096) {
-      const oldest = seen.keys().next().value;
-      if (oldest !== undefined) seen.delete(oldest);
-    }
-    seen.set(key, t);
-    pending.push({ title, text, at: t, tries: 0 });
-    queue(1000);
-  };
-}
-
 function watch() {
   setReady(false);
-  if (!existsSync(credential)) throw new Error("Missing notification credential.");
-  const enqueue = newAlerts(alert => publishNtfy(topic, credential, alert));
   const mailbox = latestMailbox();
   mailbox.listen();
   let wait = 1000;
@@ -162,8 +113,7 @@ function watch() {
           clearTimeout(expire);
           wait = 1000;
         } else if (phase !== "accounts") {
-          const alert = incomingAlert(msg, self, mailbox);
-          if (alert) enqueue(alert);
+          incomingAlert(msg, self, mailbox);
         }
       } catch { /* Never reflect raw envelopes or errors. */ }
     }));

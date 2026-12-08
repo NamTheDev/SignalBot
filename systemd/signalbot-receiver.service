@@ -1,5 +1,5 @@
 [Unit]
-Description=SignalBot private ntfy receiver
+Description=SignalBot local recent-replies receiver
 Wants=signalbot.service
 After=signalbot.service
 
@@ -8,8 +8,6 @@ Type=exec
 WorkingDirectory=%h/git/repos/SignalBot
 Environment=SIGNALBOT_SOCKET=%t/signalbot/rpc.sock
 Environment=SIGNALBOT_READY_FILE=%t/signalbot/receiver.ready
-Environment=SIGNALBOT_NTFY_URL=http://127.0.0.1:8793/nambot-replies
-Environment=SIGNALBOT_NTFY_AUTH_FILE=%h/.config/nambot-ntfy/publisher-auth
 UMask=0077
 NoNewPrivileges=true
 StandardOutput=null

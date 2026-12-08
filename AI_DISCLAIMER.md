@@ -2,7 +2,7 @@
 
 ## AI involvement
 
-OpenAI ChatGPT assisted with writing this terminal wrapper, notification helper, tests, and GitHub setup under the project maintainer's instructions.
+OpenAI ChatGPT assisted with writing this terminal wrapper, local reply viewer, tests, and GitHub setup under the project maintainer's instructions.
 
 ## Human oversight and responsibility
 

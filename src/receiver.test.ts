@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountIds, incomingAlert, newAlerts, parseFrames, safeText, safeTitle } from "./receiver";
+import { accountIds, incomingAlert, parseFrames, safeText, safeTitle } from "./receiver";
 import { getLatest, latestMailbox } from "./latest";
 
 const me = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
@@ -56,33 +56,10 @@ test("sanitizes private content and uses actual usernames or safe display names"
   expect(incomingAlert(event({ sourceUuid: friend, dataMessage: { message: "hello +84 555 1234", timestamp: 60 } }), self)?.text).toBe("hello [number hidden]");
 });
 
-test("deduplication removes replays while retaining two real messages", async () => {
-  const jobs: (() => void)[] = [];
-  const sent: string[] = [];
-  const queue = newAlerts(async alert => { sent.push(alert.text); }, ((fn: () => void) => { jobs.push(fn); }) as unknown as typeof setTimeout);
-  queue({ key: "old", title: "Name", text: "first" });
-  queue({ key: "new", title: "Name", text: "second" });
-  expect(jobs.length).toBe(1);
-  jobs.shift()!();
-  await Promise.resolve();
-  expect(sent).toEqual(["first"]);
-  jobs.shift()!();
-  await Promise.resolve();
-  expect(sent).toEqual(["first", "second"]);
-  queue({ key: "old", title: "Name", text: "duplicate" });
-  expect(jobs.length).toBe(0);
-});
-
-test("receiver process subscribes over Unix and posts sanitized, uncached alerts to ntfy", async () => {
+test("receiver process subscribes over Unix and keeps only sanitized replies in its local mailbox", async () => {
   const dir = mkdtempSync(join(tmpdir(), "signalbot-receiver-test-"));
-  const socket = join(dir, "rpc.sock"), latest = join(dir, "latest.sock"), auth = join(dir, "auth");
+  const socket = join(dir, "rpc.sock"), latest = join(dir, "latest.sock");
   const at = Date.now();
-  writeFileSync(auth, "nambot:" + "a".repeat(32), { mode: 0o600 });
-  const alerts: {title: string | null; text: string; cache: string | null}[] = [];
-  const topic = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => {
-    alerts.push({ title: request.headers.get("title"), text: await request.text(), cache: request.headers.get("cache") });
-    return new Response("ok");
-  }});
   const rpc = createServer(client => {
     const send = (x: unknown) => client.write(JSON.stringify(x) + "\n");
     client.on("data", parseFrames(1024, line => {
@@ -101,24 +78,24 @@ test("receiver process subscribes over Unix and posts sanitized, uncached alerts
   });
   await new Promise<void>((resolve, reject) => { rpc.once("error", reject); rpc.listen(socket, resolve); });
   const proc = Bun.spawn([process.execPath, "src/receiver.ts"], {
-    env: {...process.env, SIGNALBOT_SOCKET: socket, SIGNALBOT_LATEST_SOCKET: latest, SIGNALBOT_NTFY_AUTH_FILE: auth,
-      SIGNALBOT_NTFY_URL: "http://127.0.0.1:" + topic.port + "/nambot-replies"},
+    env: {...process.env, SIGNALBOT_SOCKET: socket, SIGNALBOT_LATEST_SOCKET: latest},
     stdout: "ignore", stderr: "ignore",
   });
   try {
     const deadline = Date.now() + 6000;
-    while (alerts.length < 2 && Date.now() < deadline) await Bun.sleep(30);
-    expect(alerts).toEqual([
-      {title: "=?UTF-8?B?" + Buffer.from("Bạn").toString("base64") + "?=", text: "Meet at 6, then try [number hidden]", cache: "no"},
-      {title: "=?UTF-8?B?" + Buffer.from("Bạn").toString("base64") + "?=", text: "New Signal attachment. Open Signal to view it.", cache: "no"},
-    ]);
-    expect(await getLatest(latest)).toEqual(["Bạn\nNew Signal attachment. Open Signal to view it.", "Bạn\nMeet at 6, then try [number hidden]"]);
+
+    let replies: string[] = [];
+    while (Date.now() < deadline) {
+      try { replies = await getLatest(latest); } catch { /* Wait for the socket. */ }
+      if (replies.length === 2) break;
+      await Bun.sleep(30);
+    }
+    expect(replies).toEqual(["Bạn\nNew Signal attachment. Open Signal to view it.", "Bạn\nMeet at 6, then try [number hidden]"]);
     expect(statSync(latest).mode & 0o777).toBe(0o600);
   } finally {
     proc.kill();
     await proc.exited;
     await new Promise<void>(resolve => rpc.close(() => resolve()));
-    topic.stop(true);
     rmSync(dir, {recursive:true});
   }
 }, 8000);
