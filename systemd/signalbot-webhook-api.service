@@ -1,0 +1,17 @@
+[Unit]
+Description=SignalBot loopback webhook API (opt-in)
+Wants=signalbot.service
+After=signalbot.service
+
+[Service]
+Type=exec
+WorkingDirectory=%h/git/repos/SignalBot
+Environment=SIGNALBOT_API_KEY_FILE=%h/.config/signalbot/api-key
+UMask=0077
+NoNewPrivileges=true
+ExecStart=/usr/bin/bun %h/git/repos/SignalBot/src/webhook-api.ts
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=default.target

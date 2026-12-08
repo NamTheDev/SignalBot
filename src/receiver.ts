@@ -3,6 +3,7 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { latestMailbox } from "./latest";
+import { configuredOutgoingWebhook } from "./outgoing-webhook";
 
 const path = process.env.SIGNALBOT_SOCKET ?? join(process.env.XDG_RUNTIME_DIR ?? "/run/user/" + process.getuid!(), "signalbot", "rpc.sock");
 const readiness = process.env.SIGNALBOT_READY_FILE;
@@ -34,7 +35,7 @@ export function safeTitle(env: Record<string, unknown>): string {
   return /[A-Za-z\p{L}]/u.test(name.replaceAll("[number hidden]", "")) ? name : "Signal";
 }
 
-export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailbox?: ReturnType<typeof latestMailbox>): { key: string; title: string; text: string } | undefined {
+export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailbox?: ReturnType<typeof latestMailbox>, outbound?: (alert: { title: string; text: string }) => void, now = Date.now): { key: string; title: string; text: string } | undefined {
   const event = obj(payload);
   if (event.jsonrpc !== "2.0" || event.method !== "receive" || self.size === 0) return;
   const params = obj(event.params);
@@ -59,7 +60,12 @@ export function incomingAlert(payload: unknown, self: ReadonlySet<string>, mailb
   const text = typeof data.message === "string" ? safeText(data.message) : "";
   const alert = { key, title: safeTitle(env), text: text || attachmentAlert };
   const restricted = data.viewOnce === true || (typeof data.expiresInSeconds === "number" && data.expiresInSeconds > 0);
-  mailbox?.record(alert, timestamp, restricted);
+  const accepted = mailbox?.record(alert, timestamp, restricted);
+  const isDirect = data.groupInfo == null && data.groupId == null && data.groupV2 == null && data.group == null;
+  const age = outbound ? now() - timestamp : Infinity;
+  if (accepted && isDirect && !restricted && text && age >= -10_000 && age <= 60_000) {
+    outbound?.({ title: alert.title, text: alert.text });
+  }
   return alert;
 }
 
@@ -88,6 +94,7 @@ export function parseFrames(limit: number, callback: (line: string) => void) {
 
 function watch() {
   setReady(false);
+  const outbound = configuredOutgoingWebhook();
   const mailbox = latestMailbox();
   mailbox.listen();
   let wait = 1000;
@@ -113,7 +120,7 @@ function watch() {
           clearTimeout(expire);
           wait = 1000;
         } else if (phase !== "accounts") {
-          incomingAlert(msg, self, mailbox);
+          incomingAlert(msg, self, mailbox, outbound);
         }
       } catch { /* Never reflect raw envelopes or errors. */ }
     }));

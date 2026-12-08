@@ -25,3 +25,42 @@ Run the receiver, then use **msg get** in an interactive terminal. It shows up t
 Verification: `bun run check`, `bun test`, and `bun audit`. Tests use mock sockets and send nothing to Signal.
 
 [AI usage notice](AI_DISCLAIMER.md) · [MIT License](LICENSE)
+
+## Optional webhooks
+
+SignalBot uses only Signal. The webhook API and outgoing message delivery are **off by default**. These are separate opt-ins and use different keys. Neither is needed for the interactive CLI or Note to Self reminders.
+
+### Send into Signal
+
+Start a loopback-only HTTP endpoint that sends **only to your own Note to Self**. It requires one linked Signal account and rejects recipient fields. Keep the endpoint local; for remote callers, use an explicitly configured private HTTPS proxy with restricted access. Do not publish it through a public tunnel or put keys in application logs.
+
+Generate the API key once and protect it (stop if the file already exists):
+
+```sh
+install -d -m 700 "$HOME/.config/signalbot"
+(umask 077; set -C; openssl rand -hex 32 > "$HOME/.config/signalbot/api-key")
+```
+
+Start manually from the repository, or install the example user unit in `systemd/` and start it explicitly:
+
+```sh
+SIGNALBOT_API_KEY_FILE="$HOME/.config/signalbot/api-key" bun src/webhook-api.ts
+```
+
+After starting it, a real request sends a real Note to Self message. Example without putting the key in curl's argument list:
+
+```sh
+printf 'Authorization: Bearer %s\n' "$(cat "$HOME/.config/signalbot/api-key")" |
+  curl --fail-with-body --header @- --header 'Content-Type: application/json' \
+    --data '{"text":"Hello from my private webhook"}' http://127.0.0.1:8794/v1/send
+```
+
+`200` means signal-cli returned a successful send result. If a send is uncertain, check Signal before retrying. The API does not auto-retry; callers should not blindly retry requests either. Supported local port override: `SIGNALBOT_API_PORT`.
+
+### Receive at your own HTTPS endpoint
+
+To opt in, give the separate, normally stopped receiver service `SIGNALBOT_WEBHOOK_URL` (an HTTPS URL with no embedded credentials, query, or fragment) and `SIGNALBOT_WEBHOOK_KEY_FILE` (generate a **different** owner-only random key using the same method). Set these in a user-service drop-in, explicitly start the receiver, and remove the drop-in or stop the receiver to disable delivery. Only use a destination you control and trust: it will receive private message text.
+
+SignalBot sends a best-effort `POST` for fresh direct text messages with JSON `{"event":"signal.message","sender":"safe name","text":"sanitized excerpt"}`. It does not forward groups, Signal protocol events, self messages, disappearing/view-once content, or attachments. It strips phone-like sequences but cannot scrub every kind of private information. Requests have a five-second timeout, never follow redirects, are capped at four in flight, and are not retried. Deduplication is in-memory; the receiver may see a fresh event again after a restart. The local recent-replies mailbox is unchanged and delivery is not guaranteed.
+
+Verify `X-SignalBot-Signature` against `"sha256=" + hex(HMAC-SHA256(hexDecode(key), timestamp + "." + raw_request_body))` with a constant-time comparison before processing. Use the UNIX seconds in `X-SignalBot-Timestamp`; reject stale requests and deduplicate recent signatures at your endpoint.

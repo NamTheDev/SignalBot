@@ -31,16 +31,17 @@ export function latestMailbox(now = Date.now) {
   }
   return {
     record(alert: {key:string; title:string; text:string}, timestamp: number, restricted: boolean) {
-      if (restricted) { redact(alert.key); return; }
+      if (restricted) { redact(alert.key); return false; }
       clean();
-      if (removed.has(alert.key) || entries.some(e => e.key === alert.key)) return;
+      if (removed.has(alert.key) || entries.some(e => e.key === alert.key)) return false;
       const time = now();
       const expires = Math.min(time, timestamp) + TTL;
-      if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || expires <= time) return;
+      if (!Number.isSafeInteger(timestamp) || timestamp <= 0 || expires <= time) return false;
       entries.push({key: alert.key, timestamp, expires, body: alert.title + "\n" + alert.text});
       entries.sort((a, b) => b.timestamp - a.timestamp || a.key.localeCompare(b.key));
       entries.length = Math.min(entries.length, LIMIT);
       clean();
+      return entries.some(e => e.key === alert.key);
     },
     remove: redact,
     listen(path = latestPath()) {
